@@ -742,10 +742,10 @@ try{ var _pv = JSON.parse(localStorage.getItem('joyelle-provador2')||'null'); if
 function salvarProv(){ try{ localStorage.setItem('joyelle-provador2', JSON.stringify({pele:PROV.pele,roupa:PROV.roupa})); }catch(e){} }
 var PELES = [['clara','#EBC9B0','Clara'],['mclara','#D9A983','Média clara'],['media','#B98563','Média'],['morena','#8E5E40','Morena'],['negra','#4E3022','Negra']];
 var ROUPAS = [['preto','#1d1d1f','Preto decote V'],['branco','#F4F1EA','Branco tomara que caia'],['vermelho','#A3243B','Vermelho Natal']];
-/* y = base do pescoço (% da altura) em cada foto */
-var BUSTO_Y = {clara_branco:56,clara_preto:55,clara_vermelho:55,mclara_branco:56,mclara_preto:55,mclara_vermelho:57,media_branco:57,media_preto:58,media_vermelho:57,morena_branco:57,morena_preto:60,morena_vermelho:60,negra_branco:60,negra_preto:59,negra_vermelho:57};
-/* mão: arquivo, pulso x,y,altura ; anel x,y (%) */
-var MAOS = {clara:['mao_clara',35,47.5,20,73,53.5],mclara:['mao_media',35,51,21,80,55.5],media:['mao_mclara',33,45,22,76,57],morena:['mao_morena',22,54,23,72,57.5],negra:['mao_negra',28,45,24,77,51]};
+/* pescoço medido em cada foto: [y da base, borda esquerda x, borda direita x] em % */
+var BUSTO = {clara_branco:[57,36,64],clara_preto:[54.1,36.2,65.1],clara_vermelho:[56.3,35.6,65.1],mclara_branco:[56.9,35.6,66.1],mclara_preto:[54.9,34.9,65.1],mclara_vermelho:[56.5,35.5,64.5],media_branco:[55.0,35.9,64.3],media_preto:[61.0,35.5,64.7],media_vermelho:[57,35.5,64.5],morena_branco:[55.5,35.6,66.3],morena_preto:[56.8,35.2,64.6],morena_vermelho:[57.4,33.3,66.1],negra_branco:[60,37,63],negra_preto:[59.8,37.0,64.0],negra_vermelho:[56.9,36.7,63.1]};
+/* mão medida em cada foto: arquivo, pulso [x,y,altura], anelar [x,y,espessura,ângulo] em % */
+var MAOS = {clara:['mao_clara',[30,49,21.5],[66,54,6,0]],mclara:['mao_media',[30,49.5,20],[66,52.4,5,10]],media:['mao_mclara',[30,47,19.5],[64,55.8,4.6,2]],morena:['mao_morena',[22,56,25],[62,56,6,0]],negra:['mao_negra',[22,43.5,24],[60,39.6,5.2,5]]};
 function tipoProv(p){ return p.categoria === 'colares' ? 'colar' : p.categoria === 'brincos' ? 'brinco' : p.categoria === 'pulseiras' ? 'pulseira' : 'anel'; }
 function htmlProvador(p){
   var t = tipoProv(p), corpo = (t==='colar'||t==='brinco');
@@ -787,6 +787,9 @@ function limparFundo(url, cb){
     if(maxX<=minX){ minX=0;minY=0;maxX=W-1;maxY=H-1; }
     var cw=maxX-minX+1, ch=maxY-minY+1, c2=document.createElement('canvas'); c2.width=cw; c2.height=ch; c2.getContext('2d').drawImage(cv,minX,minY,cw,ch,0,0,cw,ch);
     var res = { full:c2.toDataURL('image/png'), w:cw, h:ch, canvas:c2 };
+    var rowY=Math.round(ch*0.10), rd=c2.getContext('2d').getImageData(0,rowY,cw,1).data, l=-1, r2=-1;
+    for(var q=0;q<cw;q++){ if(rd[q*4+3]>60){ if(l<0) l=q; r2=q; } }
+    res.cutFrac = (l>=0 && r2>l) ? (r2-l+1)/cw : 0.7; res.cutMid = (l>=0 && r2>l) ? ((l+r2)/2)/cw : 0.5;
     var hw=Math.floor(cw/2), L=document.createElement('canvas'), R=document.createElement('canvas'); L.width=hw; L.height=ch; R.width=cw-hw; R.height=ch;
     L.getContext('2d').drawImage(c2,0,0,hw,ch,0,0,hw,ch); R.getContext('2d').drawImage(c2,hw,0,cw-hw,ch,0,0,cw-hw,ch);
     res.esq=L.toDataURL('image/png'); res.dir=R.toDataURL('image/png');
@@ -802,16 +805,17 @@ function posProv(){
   function st(el,l,t,w,h,tr,clip){ el.style.left=(l+PROV.dx)+'%'; el.style.top=(t+PROV.dy)+'%'; el.style.width=w+'%'; el.style.height=(h==null?'auto':h+'%'); el.style.transform=tr||'translate(-50%,0)'; el.style.clipPath=clip||'none'; el.style.objectFit=(h==null?'':'fill'); }
   j1.hidden=false; j2.hidden=true; j3.hidden=true;
   if(t==='colar'){
-    var y = PROV.foto ? 40 : (BUSTO_Y[PROV.pele+'_'+PROV.roupa]||57);
-    var w = 38*k, hImg = w*J.h/J.w*(4/5), corte = 9;
-    j1.src=J.full; st(j1,50,y - hImg*corte/100,w,null,'translate(-50%,0)','inset('+corte+'% 0 0 0)');
+    var N = PROV.foto ? [40,40,60] : (BUSTO[PROV.pele+'_'+PROV.roupa]||[57,36,64]);
+    var neckW=(N[2]-N[1])*0.9, cx=(N[1]+N[2])/2;
+    var w = neckW/J.cutFrac*k, hImg = w*J.h/J.w*(1000/1245), corte=10;
+    j1.src=J.full; st(j1, cx + (0.5-J.cutMid)*w, N[0] - hImg*corte/100, w, null, 'translate(-50%,0)', 'inset('+corte+'% 0 0 0)');
   } else if(t==='brinco'){
-    var yb = PROV.foto ? 30 : (BUSTO_Y[PROV.pele+'_'+PROV.roupa]||57) - 22;
+    var yb = PROV.foto ? 30 : (BUSTO[PROV.pele+'_'+PROV.roupa]||[57])[0] - 22;
     j1.hidden=true; j2.hidden=false; j3.hidden=false; j2.src=J.esq; j3.src=J.dir; st(j2,38.5,yb,5*k,null); st(j3,61.5,yb,5*k,null);
   } else {
-    var M = MAOS[PROV.pele];
-    if(t==='pulseira'){ j1.src=rotProv(J,PROV.rot); st(j1,M[1],M[2],8*k,M[3]*1.2*k,'translate(-50%,-50%)','inset(0 0 0 46%)'); }
-    else { j1.src=rotProv(J,PROV.rot); st(j1,M[4],M[5],5.5*k,10*k,'translate(-50%,-50%)','inset(0 0 0 42%)'); }
+    var M = MAOS[PROV.pele], P=M[1], A=M[2];
+    if(t==='pulseira'){ j1.src=rotProv(J,PROV.rot); st(j1,P[0],P[1],8.5*k,P[2]*1.04*k,'translate(-50%,-50%)','inset(0 0 0 46%)'); }
+    else { j1.src=rotProv(J,PROV.rot); st(j1,A[0],A[1],A[2]*0.62*k,A[2]*1.45*k,'translate(-50%,-50%) rotate('+A[3]+'deg)','inset(0 0 0 40%)'); }
   }
 }
 function desenharProv(){
